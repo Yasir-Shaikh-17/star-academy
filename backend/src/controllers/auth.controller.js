@@ -46,8 +46,6 @@ const loginTeacherController = async (req, res) => {
   try {
     // DESTRUCTURING EMAIL AND PASSWORD FROM REQUEST
     const { email, password } = req.body;
-
-    // RETURNING IF EMAIL OR PASSWORD NOT FOUND
     if (!email || !password) {
       return res.status(400).json({
         message: "Email and password required",
@@ -55,11 +53,7 @@ const loginTeacherController = async (req, res) => {
     }
 
     // FINDING USER BASED ON EMAIL
-    const user = await userModel.findOne({
-      email,
-    });
-
-    // RETURNING IF USER IS NOT FOUND WITH PROVIDED EMAIL
+    const user = await userModel.findOne({ email });
     if (!user) {
       return res.status(401).json({
         message: "Invalid credentials",
@@ -68,8 +62,6 @@ const loginTeacherController = async (req, res) => {
 
     // VALIDATING PASSWORD
     const isPasswordValid = await bcryptjs.compare(password, user.password);
-
-    // RETURNING IF PASSWORD DOES NOT MATCH
     if (!isPasswordValid) {
       return res.status(401).json({
         message: "Invalid credentials",
@@ -260,10 +252,12 @@ const registerStudentController = async (req, res) => {
   } catch (error) {
     // ROLLING BACK TRANSACTION IF ANYTHING GOES WRONG
     await session.abortTransaction();
-    console.log(error);
+
+    console.log("Student registration failed",error);
     return res.status(500).json({
       message: "Student registration failed",
     });
+
   } finally {
     // FINALLY ENDING SESSION EITHER THE TRANSACTION WAS SUCCESSFULL OR NOT
     await session.endSession();
@@ -277,49 +271,51 @@ const registerStudentController = async (req, res) => {
  */
 const refreshTokenController = async (req, res) => {
   try {
+    // GETTING REFRESH TOKEN FROM COOKIES
     const oldRefreshToken = req.cookies.refreshToken;
-
     if (!oldRefreshToken) {
       return res.status(401).json({
         message: "Refresh token not found",
       });
     }
 
+    // DECODING DETAILS USING REFRESH TOKEN
     const decoded = jwt.verify(
       oldRefreshToken,
       process.env.REFRESH_TOKEN_SECRET,
     );
 
+    // LOOKING FOR SESSION WITH THIS REFRESH TOKEN
     const session = await sessionModel.findOne({
       _id: decoded.sessionId,
       userId: decoded.id,
     });
-
     if (!session) {
       return res.status(401).json({
         message: "Session not found",
       });
     }
 
+    // VALIDATING SESSION REFRESH TOKEN WITH REFRESH TOKEN COMING IN REQUEST 
     const isValid = await bcryptjs.compare(
       oldRefreshToken,
       session.refreshTokenHash,
     );
-
     if (!isValid) {
       return res.status(401).json({
         message: "Invalid refresh token",
       });
     }
 
+    // FINDING USER BASED DECODED ID
     const user = await userModel.findById(decoded.id);
-
     if (!user) {
       return res.status(401).json({
         message: "User not found",
       });
     }
 
+    // GENERATING NEW REFRESH TOKEN
     const newRefreshToken = jwt.sign(
       {
         id: decoded.id,
@@ -329,11 +325,14 @@ const refreshTokenController = async (req, res) => {
       { expiresIn: "7d" },
     );
 
+    // HASHING NEW REFRESH TOKEN
     const newRefreshTokenHash = await bcryptjs.hash(newRefreshToken, 10);
 
+    // SAVING SESSION WITH NEW REFRESH TOKEN HASH
     session.refreshTokenHash = newRefreshTokenHash;
     await session.save();
 
+    // GENERATING NEW ACCESS TOKEN
     const newAccessToken = jwt.sign(
       {
         id: user._id,
@@ -344,6 +343,7 @@ const refreshTokenController = async (req, res) => {
       { expiresIn: "15m" },
     );
 
+    // SAVING NEW REFRESH TOKEN IN COOKIE 
     res.cookie("refreshToken", newRefreshToken, {
       httpOnly: true,
       secure: true,
@@ -351,10 +351,12 @@ const refreshTokenController = async (req, res) => {
       maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     });
 
+    // RETURNING NEW ACCESS TOKEN IN RESPONSE
     return res.status(200).json({
       message: "Access token refreshed successfully",
       accessToken: newAccessToken,
     });
+
   } catch (error) {
     console.log("Refresh error:", error.message);
 
