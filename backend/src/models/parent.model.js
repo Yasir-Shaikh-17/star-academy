@@ -1,0 +1,31 @@
+import mongoose from "mongoose";
+
+const parentSchema = new mongoose.Schema(
+  {
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "users",
+      required: [true, "user is required"],
+    },
+
+    parentName: {
+      type: String,
+      required: [true, "Parent name is required"],
+    },
+
+    parentID: {
+      type: String,
+      required: [true, "Parent ID is required"],
+      unique: true,
+    },
+
+    parentPhone: {
+      type: String,
+    },
+  },
+  { timestamps: true },
+);
+
+const parentModel = mongoose.model("parents", parentSchema);
+
+export default parentModel;
