@@ -12,49 +12,42 @@ const authUser = async (req, res, next) => {
       });
     }
 
-    // GETTING ACCESS TOKEN FROM REQUEST HEADERS
+    // EXTRACTING ACCESS TOKEN
     const accessToken = authHeader.split(" ")[1];
 
-    if (!accessToken) {
-      console.log("Access token not found in Auth user");
-      return res.status(400).json({
-        message: "Access token not found",
-      });
-    }
+    // VERIFYING ACCESS TOKEN
+    const decoded = jwt.verify(
+      accessToken,
+      process.env.ACCESS_TOKEN_SECRET
+    );
 
-    // DECODING DETAILS USING ACCESS TOKEN
-    const decoded = jwt.verify(accessToken, process.env.ACCESS_TOKEN_SECRET);
+    // FINDING SESSION
+    const session = await sessionModel.findOne({
+      _id: decoded.sessionID,
+      userID: decoded.id,
+      revoked: false,
+    });
 
-    // LOOKING FOR SESSION WITH THIS ACCESS TOKEN
-    const session = await sessionModel.findById(decoded.sessionId);
     if (!session) {
-      console.log("Session not found with this access token in auth user");
-      return res.status(400).json({
-        message: "Session not found",
+      return res.status(401).json({
+        message: "Session not found or revoked",
       });
     }
 
-    // CHECK IF ACCESS TOKEN IS ALREADY LOGGED OUT
-    if (session.revoked === true) {
-      return res.status(400).json({
-        message: "Invalid Access token",
-      });
-    }
-
-    // SETTING USER DETAILS FOR NEXT CONTOLLER
+    // ATTACHING USER DETAILS TO REQUEST
     req.user = {
       id: decoded.id,
       role: decoded.role,
-      sessionId: decoded.sessionId,
+      sessionID: decoded.sessionID,
     };
 
-    // PASS CONTROL TO NEXT CONTROLLER IF EVERYTHING IS FINE
     next();
-  } catch (error) {
-    console.log("Auth user Error: ", error);
 
-    return res.status(400).json({
-      message: "Error Authenticating user",
+  } catch (error) {
+    console.log("Auth user Error:", error.message);
+
+    return res.status(401).json({
+      message: "Invalid or expired access token",
     });
   }
 };
