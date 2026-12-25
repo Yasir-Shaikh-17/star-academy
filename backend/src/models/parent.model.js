@@ -13,6 +13,12 @@ const parentSchema = new mongoose.Schema(
       required: [true, "Parent name is required"],
     },
 
+    parentCnic: {
+      type: String,
+      required: [true, "CNIC is required"],
+      unique: true,
+    },
+
     parentID: {
       type: String,
       required: [true, "Parent ID is required"],

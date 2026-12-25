@@ -14,5 +14,6 @@ authRouter.post(
 );
 authRouter.post("/login-teacher", authController.loginTeacherController);
 authRouter.get("/refresh-token", authController.refreshTokenController);
+authRouter.get("/getme", authUser,authController.getMeController)
 
 export default authRouter;

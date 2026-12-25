@@ -13,7 +13,13 @@ const studentSchema = new mongoose.Schema(
       required: [true, "Student name is required"],
     },
 
-    rollNo: {
+    bFormNumber: {
+      type: String,
+      required: [true, "B-Form number is required"],
+      unique: true,
+    },
+
+    studentID: {
       type: String,
       required: [true, "Roll number is required"],
       unique: true,

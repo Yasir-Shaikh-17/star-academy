@@ -40,7 +40,7 @@ import getNextSequence from "../utils/getNextSequence.js";
 /**
  * @name loginTeacherController
  * @access protected
- * @description Teachers and admin can login using emailand password
+ * @description Teachers and admins can log in using email and password
  */
 const loginTeacherController = async (req, res) => {
   try {
@@ -70,7 +70,7 @@ const loginTeacherController = async (req, res) => {
 
     // CREATING SESSION FIRST
     const session = await sessionModel.create({
-      userId: user._id,
+      userID: user._id,
       ip: req.ip,
       userAgent: req.headers["user-agent"],
     });
@@ -79,7 +79,7 @@ const loginTeacherController = async (req, res) => {
     const refreshToken = jwt.sign(
       {
         id: user._id,
-        sessionId: session._id,
+        sessionID: session._id,
       },
       process.env.REFRESH_TOKEN_SECRET,
       { expiresIn: "7d" },
@@ -88,7 +88,7 @@ const loginTeacherController = async (req, res) => {
     // HASHING REFRESH TOKEN
     const refreshTokenHash = await bcryptjs.hash(refreshToken, 10);
 
-    // UPDATING SESSION WIH REFRESH TOKEN HASH
+    // UPDATING SESSION WITH REFRESH TOKEN HASH
     session.refreshTokenHash = refreshTokenHash;
     await session.save();
 
@@ -97,7 +97,7 @@ const loginTeacherController = async (req, res) => {
       {
         id: user._id,
         role: user.role,
-        sessionId: session._id,
+        sessionID: session._id,
       },
       process.env.ACCESS_TOKEN_SECRET,
       { expiresIn: "15m" },
@@ -111,7 +111,7 @@ const loginTeacherController = async (req, res) => {
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
-    // RETURNING SUCCESSFULL LOGIN WITH ACCESS TOKEN
+    // RETURNING SUCCESSFUL LOGIN WITH ACCESS TOKEN
     return res.status(200).json({
       message: "User logged in successfully",
       user: {
@@ -139,23 +139,26 @@ const registerStudentController = async (req, res) => {
   // DESTRUCTURING
   const {
     studentName,
+    bFormNumber,
     classEnrolled,
     section,
     studentPhone,
     studentPassword,
     parentName,
+    parentCnic,
     parentPhone,
     parentPassword,
   } = req.body;
 
-  // RETURNING IF ESSENTIAL REQUIREMENTS ARE NT FILLED
+  // RETURNING IF ESSENTIAL REQUIREMENTS ARE NOT FILLED
   if (
     !studentName ||
+    !bFormNumber ||
     !classEnrolled ||
     !section ||
     !studentPassword ||
     !parentName ||
-    !parentPassword
+    !parentCnic
   ) {
     return res.status(400).json({
       message: "Please fill all the required fields",
@@ -163,40 +166,92 @@ const registerStudentController = async (req, res) => {
   }
 
   // STARTING A NEW SESSION
-  const session = await mongoose.startSession();
+  let session;
+
   try {
-    // STARTING TRANSECTION
+    session = await mongoose.startSession();
+
+    // STARTING TRANSACTION
     session.startTransaction();
 
-    // GENERATING STUDENT SEQUENCE AND ROLL NUMBER
+    // CHECKING WHETHER STUDENT ALREADY EXISTS USING B-FORM NUMBER
+    const studentAlreadyExists = await studentModel
+      .findOne({ bFormNumber })
+      .session(session);
+
+    // RETURNING IF STUDENT ALREADY EXISTS
+    if (studentAlreadyExists) {
+      console.log("Student Already exists registerStudentController");
+      await session.abortTransaction();
+      return res.status(409).json({
+        message: "Student already exists",
+      });
+    }
+
+    // CHECKING IF PARENT ALREADY EXISTS
+    const existingParent = await parentModel
+      .findOne({ parentCnic })
+      .session(session);
+
+    let parent;
+    if (existingParent) {
+      // ASSIGNING EXISTING PARENT TO PARENT VARIABLE
+      parent = existingParent;
+    } else {
+      // IF PARENT DOES NOT EXIST
+      // CHECKING WHETHER PARENT PASSWORD IS PROVIDED
+      if (!parentPassword) {
+        await session.abortTransaction();
+        return res.status(400).json({
+          message: "Parent password is required",
+        });
+      }
+
+      // GENERATING PARENT SEQUENCE, PARENT ID AND HASHING PARENT PASSWORD
+      const parentSequence = await getNextSequence("parent", session);
+      const parentID = generateID("parent", parentSequence);
+      const parentPasswordHash = await bcryptjs.hash(parentPassword, 10);
+
+      // CREATING PARENT USER
+      const [parentUser] = await userModel.create(
+        [
+          {
+            loginID: parentID,
+            password: parentPasswordHash,
+            role: "parent",
+          },
+        ],
+        { session },
+      );
+
+      // CREATING NEW PARENT PROFILE
+      const [newParentProfile] = await parentModel.create(
+        [
+          {
+            user: parentUser._id,
+            parentName,
+            parentCnic,
+            parentID,
+            parentPhone,
+          },
+        ],
+        { session },
+      );
+
+      // ASSIGNING NEW PARENT PROFILE TO PARENT VARIABLE
+      parent = newParentProfile;
+    }
+
+    // GENERATING STUDENT SEQUENCE, ROLL NUMBER AND HASHING STUDENT PASSWORD
     const studentSequence = await getNextSequence("student", session);
-    const rollNo = generateID("student", studentSequence);
-
-    // GENERATING PARENT SEQUENCE AND PARENT ID
-    const parentSequence = await getNextSequence("parent", session);
-    const parentID = generateID("parent", parentSequence);
-
-    // HASHING STUDENT AND PARENT PASSWORD
+    const studentID = generateID("student", studentSequence);
     const studentPasswordHash = await bcryptjs.hash(studentPassword, 10);
-    const parentPasswordHash = await bcryptjs.hash(parentPassword, 10);
-
-    // CREATING PARENT USER
-    const [parentUser] = await userModel.create(
-      [
-        {
-          loginID: parentID,
-          password: parentPasswordHash,
-          role: "parent",
-        },
-      ],
-      { session },
-    );
 
     // CREATING STUDENT USER
     const [studentUser] = await userModel.create(
       [
         {
-          loginID: rollNo,
+          loginID: studentID,
           password: studentPasswordHash,
           role: "student",
         },
@@ -204,63 +259,143 @@ const registerStudentController = async (req, res) => {
       { session },
     );
 
-    // CREATING PARENT PROFILE
-    const [parent] = await parentModel.create(
-      [
-        {
-          user: parentUser._id,
-          parentName,
-          parentID,
-        },
-      ],
-      { session },
-    );
-
     // CREATING STUDENT PROFILE
-    const [student] = await studentModel.create(
+    const [studentProfile] = await studentModel.create(
       [
         {
           user: studentUser._id,
           studentName,
-          rollNo,
+          bFormNumber,
+          studentID,
           classEnrolled,
           section,
+          studentPhone,
           parent: parent._id,
         },
       ],
       { session },
     );
 
-    // COMMITING SUCCESSFULL TRANSECTION
+    // COMMITTING SUCCESSFUL TRANSACTION
     await session.commitTransaction();
 
-    // RETURNING SUCCESSFULL STUDENT REGISTERATION WITH STUDENT AND PARENT DETAILS
+    // RETURNING 	SUCCESSFUL STUDENT REGISTRATION WITH STUDENT AND PARENT DETAILS
     return res.status(201).json({
-      message: "Student Registered Successfully",
-      student: {
-        name: student.studentName,
-        rollNo: student.rollNo,
-        class: student.classEnrolled,
-        section: student.section,
+      message: "Student registered successfully",
+      studentProfile: {
+        name: studentProfile.studentName,
+        studentID: studentProfile.studentID,
+        class: studentProfile.classEnrolled,
+        section: studentProfile.section,
       },
 
-      parent: {
+      parentProfile: {
         name: parent.parentName,
         ID: parent.parentID,
       },
     });
   } catch (error) {
-    // ROLLING BACK TRANSACTION IF ANYTHING GOES WRONG
-    await session.abortTransaction();
+    if (session?.inTransaction()) {
+      await session.abortTransaction();
+    }
 
-    console.log("Student registration failed",error);
+    console.log("Student registration failed", error);
+
     return res.status(500).json({
       message: "Student registration failed",
     });
-
   } finally {
-    // FINALLY ENDING SESSION EITHER THE TRANSACTION WAS SUCCESSFULL OR NOT
-    await session.endSession();
+    // ENDING SESSION REGARDLESS OF TRANSACTION OUTCOME
+    if (session) {
+      await session.endSession();
+    }
+  }
+};
+
+/**
+ * @name loginStudentOrParentController
+ * @access private
+ * @description Log in students and parents using ID and password
+ */
+const loginStudentOrParentController = async (req, res) => {
+  try {
+    const { ID, password } = req.body;
+    if (!ID || !password) {
+      return res.status(400).json({
+        message: "Enter both ID and password",
+      });
+    }
+
+    const user = await userModel.findOne({ loginID: ID });
+    if (!user) {
+      return res.status(400).json({
+        message: "Invalid credentials",
+      });
+    }
+
+    const isPasswordValid = await bcryptjs.compare(password, user.password);
+    if (!isPasswordValid) {
+      return res.status(400).json({
+        message: "Invalid credentials",
+      });
+    }
+
+    const session = await sessionModel.create({
+      userID: user._id,
+      ip: req.ip,
+      userAgent: req.headers["user-agent"],
+    });
+
+    const refreshToken = jwt.sign(
+      {
+        id: user._id,
+        sessionID: session._id,
+      },
+      process.env.REFRESH_TOKEN_SECRET,
+      { expiresIn: "7d" },
+    );
+
+    // HASHING REFRESH TOKEN
+    const refreshTokenHash = await bcryptjs.hash(refreshToken, 10);
+
+    // UPDATING SESSION WITH REFRESH TOKEN HASH
+    session.refreshTokenHash = refreshTokenHash;
+    await session.save();
+
+    // GENERATING ACCESS TOKEN WITH USER ID, ROLE AND SESSION ID
+    const accessToken = jwt.sign(
+      {
+        id: user._id,
+        role: user.role,
+        sessionID: session._id,
+      },
+      process.env.ACCESS_TOKEN_SECRET,
+      { expiresIn: "15m" },
+    );
+
+    // SETTING REFRESH TOKEN IN COOKIES
+    res.cookie("refreshToken", refreshToken, {
+      httpOnly: true,
+      secure: true,
+      sameSite: "strict",
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+
+    // RETURNING SUCCESSFUL LOGIN WITH ACCESS TOKEN
+    return res.status(200).json({
+      message: "User logged in successfully",
+      user: {
+        user: user.name,
+        email: user.email,
+        role: user.role,
+      },
+      accessToken,
+    });
+  } catch (error) {
+    console.log("Login student parent controller error: ", error);
+    return res.status(400).json({
+      message: "Error logging in",
+    });
   }
 };
 
@@ -287,8 +422,8 @@ const refreshTokenController = async (req, res) => {
 
     // LOOKING FOR SESSION WITH THIS REFRESH TOKEN
     const session = await sessionModel.findOne({
-      _id: decoded.sessionId,
-      userId: decoded.id,
+      _id: decoded.sessionID,
+      userID: decoded.id,
     });
     if (!session) {
       return res.status(401).json({
@@ -296,7 +431,7 @@ const refreshTokenController = async (req, res) => {
       });
     }
 
-    // VALIDATING SESSION REFRESH TOKEN WITH REFRESH TOKEN COMING IN REQUEST 
+    // VALIDATING SESSION REFRESH TOKEN WITH REFRESH TOKEN COMING IN REQUEST
     const isValid = await bcryptjs.compare(
       oldRefreshToken,
       session.refreshTokenHash,
@@ -319,7 +454,7 @@ const refreshTokenController = async (req, res) => {
     const newRefreshToken = jwt.sign(
       {
         id: decoded.id,
-        sessionId: decoded.sessionId,
+        sessionID: decoded.sessionID,
       },
       process.env.REFRESH_TOKEN_SECRET,
       { expiresIn: "7d" },
@@ -337,13 +472,13 @@ const refreshTokenController = async (req, res) => {
       {
         id: user._id,
         role: user.role,
-        sessionId: session._id,
+        sessionID: session._id,
       },
       process.env.ACCESS_TOKEN_SECRET,
       { expiresIn: "15m" },
     );
 
-    // SAVING NEW REFRESH TOKEN IN COOKIE 
+    // SAVING NEW REFRESH TOKEN IN COOKIE
     res.cookie("refreshToken", newRefreshToken, {
       httpOnly: true,
       secure: true,
@@ -356,7 +491,6 @@ const refreshTokenController = async (req, res) => {
       message: "Access token refreshed successfully",
       accessToken: newAccessToken,
     });
-
   } catch (error) {
     console.log("Refresh error:", error.message);
 
@@ -366,8 +500,31 @@ const refreshTokenController = async (req, res) => {
   }
 };
 
+/**
+ * @name getMeController
+ * @access private
+ * @description Get details of currently logged in user
+ */
+const getMeController = async (req, res) => {
+  try {
+    const user = await userModel.findById(req.user.id);
+    if (!user) {
+      console.log("Error in getting user with id in getMeController");
+      return res.status(400).json({
+        message: "No user found with this ID",
+      });
+    }
+  } catch (error) {
+    console.log("Get me controller Error: ", error);
+    return res.status(400).json({
+      message: "Error Getting details of user",
+    });
+  }
+};
+
 export {
   registerStudentController,
   loginTeacherController,
   refreshTokenController,
+  getMeController,
 };

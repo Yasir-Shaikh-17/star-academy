@@ -51,7 +51,7 @@ const authUser = async (req, res, next) => {
     // PASS CONTROL TO NEXT CONTROLLER IF EVERYTHING IS FINE
     next();
   } catch (error) {
-    console.log("Auth user admin: ", error);
+    console.log("Auth user Error: ", error);
 
     return res.status(400).json({
       message: "Error Authenticating user",
