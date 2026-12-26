@@ -8,36 +8,43 @@ import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import generateID from "../utils/generateID.js";
 import getNextSequence from "../utils/getNextSequence.js";
+import teacherModel from "../models/teacher.model.js";
+import validateEmail from "../utils/validateEmail.js";
+import validatePakistaniId from "../utils/validatePakistaniID.js";
 
-/* 
 // const registerAdmin = async (req, res) => {
-//   const { name, phone, email, password, role } = req.body;
+//   let { name, email, password } = req.body;
+
+//   email = email?.trim().toLowerCase();
+
+//   if (!validateEmail(email)) {
+//     return res.status(400).json({
+//       message: "Please provide a valid email address",
+//     });
+//   }
 
 //   const passwordHash = await bcryptjs.hash(password, 10);
 
 //   const user = await userModel.create({
-//     name,
-//     phone,
 //     email,
 //     password: passwordHash,
-//     role,
+//     role: "admin",
 //   });
 
 //   const admin = await adminModel.create({
 //     user: user._id,
+//     name,
 //   });
 
 //   return res.status(200).json({
 //     message: "Admin registered successfully",
 //     user: {
-//       name: user.name,
-//       phone: user.phone,
 //       email: user.email,
 //       role: user.role,
+//       mustChangePassword: user.mustChangePassword,
 //     },
 //   });
 // };
-*/
 
 // ============= REGISTERATION CONTROLLERS =================
 
@@ -73,6 +80,20 @@ const registerStudentController = async (req, res) => {
   ) {
     return res.status(400).json({
       message: "Please fill all the required fields",
+    });
+  }
+
+  // VALIDATING B-FORM NUMBER
+  if (!validatePakistaniId(bFormNumber)) {
+    return res.status(400).json({
+      message: "Please provide a valid B-Form number",
+    });
+  }
+
+  // VALIDATING CNIC NUMBER
+  if (!validatePakistaniId(parentCnic)) {
+    return res.status(400).json({
+      message: "Please provide a valid CNIC number",
     });
   }
 
@@ -224,6 +245,111 @@ const registerStudentController = async (req, res) => {
   }
 };
 
+/**
+ * @name registerTeacherController
+ * @access private
+ * @description Admin Register a new teacher for academy
+ */
+const registerTeacherController = async (req, res) => {
+  const { name, subjects, email, password } = req.body;
+
+  if (
+    !name ||
+    !Array.isArray(subjects) ||
+    subjects.length === 0 ||
+    !email ||
+    !password
+  ) {
+    return res.status(400).json({
+      message: "Name, Email, Subjects and Password are required",
+    });
+  }
+
+  let session;
+  try {
+    session = await mongoose.startSession();
+
+    // STARTING TRANSACTION
+    session.startTransaction();
+
+    // CHECKING IF TEACHER ALREADY EXIST
+    const teacherExist = await userModel
+      .findOne({ email: email })
+      .session(session);
+    if (teacherExist) {
+      await session.abortTransaction();
+
+      return res.status(400).json({
+        message: "Teacher already exists",
+      });
+    }
+
+    // GENERATING TEACHER SEQUENCE, TEACHER ID AND HASHING TEACHER PASSWORD
+    const teacherSequence = await getNextSequence("teacher", session);
+    const teacherID = generateID("teacher", teacherSequence);
+    const passwordHash = await bcryptjs.hash(password, 10);
+
+    // CREATING TEACHER USER
+    const [teacherUser] = await userModel.create(
+      [
+        {
+          loginID: teacherID,
+          password: passwordHash,
+          role: "teacher",
+          email,
+        },
+      ],
+      { session },
+    );
+
+    // CREATING TEACHER PROFILE
+    const [teacherProfile] = await teacherModel.create(
+      [
+        {
+          user: teacherUser._id,
+          name,
+          subjects,
+          teacherID,
+        },
+      ],
+      { session },
+    );
+
+    // COMITTING TRANSACTION AFTER SUCCESSFUL REGISTRATION
+    await session.commitTransaction();
+
+    // RETURNING RESPONSE AFTER SUCCESSFULL REGISTRATION
+    return res.status(201).json({
+      message: "Teacher registered successfuly",
+      user: {
+        email: teacherUser.email,
+        role: teacherUser.role,
+        teacherID: teacherUser.loginID,
+        mustChangePassword: teacherUser.mustChangePassword,
+      },
+      teacher: {
+        name: teacherProfile.name,
+        subjects: teacherProfile.subjects,
+        userID: teacherProfile.user,
+      },
+    });
+  } catch (error) {
+    console.log("Error Registering teacher: ", error);
+
+    if (session?.inTransaction()) {
+      await session.abortTransaction();
+    }
+
+    return res.status(400).json({
+      message: "Error registering teacher",
+    });
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
+  }
+};
+
 // ============= LOGIN CONTROLLERS =================
 
 /**
@@ -231,7 +357,7 @@ const registerStudentController = async (req, res) => {
  * @access protected
  * @description Teachers and admins can log in using email and password
  */
-const loginTeacherOrAdminController = async (req, res) => {
+const loginFacultyController = async (req, res) => {
   try {
     // DESTRUCTURING EMAIL AND PASSWORD FROM REQUEST
     const { email, password } = req.body;
@@ -664,10 +790,12 @@ const getMeController = async (req, res) => {
 
 export {
   registerStudentController,
-  loginTeacherOrAdminController,
+  loginFacultyController,
   refreshTokenController,
   getMeController,
   loginStudentOrParentController,
   logoutController,
   logoutAllController,
+  registerTeacherController,
+  // registerAdmin,
 };

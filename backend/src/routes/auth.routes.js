@@ -8,7 +8,7 @@ const authRouter = Router();
 // authRouter.post("/register-admin", authController.registerAdmin);
 
 // AUTHENTICATION
-authRouter.post("/login-teacher", authController.loginTeacherOrAdminController);
+authRouter.post("/login-faculty", authController.loginFacultyController);
 authRouter.post(
   "/login-student-parent",
   authController.loginStudentOrParentController,
@@ -30,6 +30,13 @@ authRouter.post(
   authUser,
   authAdmin,
   authController.registerStudentController,
+);
+
+authRouter.post(
+  "/register-teacher",
+  authUser,
+  authAdmin,
+  authController.registerTeacherController,
 );
 
 export default authRouter;
