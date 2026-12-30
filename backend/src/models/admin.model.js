@@ -7,12 +7,18 @@ const adminSchema = new mongoose.Schema(
       ref: "users",
       required: [true, "User id is required to create admin"],
     },
+
+    name: {
+      type: String,
+      required: [true, "Name is required for admin"],
+      trim: true,
+    },
   },
   {
     timestamps: true,
   },
 );
 
-const adminModel = mongoose.model("admin", adminSchema);
+const adminModel = mongoose.model("admins", adminSchema);
 
 export default adminModel;

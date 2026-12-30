@@ -19,9 +19,33 @@ const userSchema = new mongoose.Schema(
       enum: ["admin", "teacher", "student", "parent"],
     },
 
+    email: {
+      type: String,
+      default: null,
+      trim: true,
+      lowercase: true,
+      required: function () {
+        return ["admin", "teacher"].includes(this.role);
+      },
+    },
+
+    mustChangePassword: {
+      type: Boolean,
+      default: true,
+    },
   },
   {
     timestamps: true,
+  },
+);
+
+userSchema.index(
+  { email: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      email: { $type: "string" },
+    },
   },
 );
 

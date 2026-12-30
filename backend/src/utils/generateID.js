@@ -2,6 +2,7 @@ const generateID = (type, sequence) => {
   const prefixes = {
     student: "STU",
     parent: "PAR",
+    teacher: "TCH"
   };
 
   const prefix = prefixes[type];

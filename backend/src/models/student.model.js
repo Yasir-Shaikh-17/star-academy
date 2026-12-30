@@ -13,22 +13,22 @@ const studentSchema = new mongoose.Schema(
       required: [true, "Student name is required"],
     },
 
-    rollNo: {
+    bFormNumber: {
+      type: String,
+      required: [true, "B-Form number is required"],
+      unique: true,
+    },
+
+    studentID: {
       type: String,
       required: [true, "Roll number is required"],
       unique: true,
     },
 
-    classEnrolled: {
-      type: String,
-      required: [true, "Class enrolled is required"],
-      enum: ["9", "10", "11", "12"],
-    },
-
-    section: {
-      type: String,
-      required: [true, "Section is required"],
-      enum: ["A", "B"],
+    classSection: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "class",
+      required: true,
     },
 
     studentPhone: {
@@ -41,6 +41,8 @@ const studentSchema = new mongoose.Schema(
       ref: "parents",
       required: [true, "Parent is required"],
     },
+
+    
   },
   { timestamps: true },
 );
