@@ -1,0 +1,1 @@
+import studentModel from "../models/student.model.js";
