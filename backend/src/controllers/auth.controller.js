@@ -1,3 +1,4 @@
+// IMPORTS
 import userModel from "../models/user.model.js";
 import studentModel from "../models/student.model.js";
 import parentModel from "../models/parent.model.js";
@@ -11,6 +12,7 @@ import getNextSequence from "../utils/getNextSequence.js";
 import teacherModel from "../models/teacher.model.js";
 import validateEmail from "../utils/validateEmail.js";
 import validatePakistaniId from "../utils/validatePakistaniID.js";
+import classModel from "../models/class.model.js";
 
 // const registerAdmin = async (req, res) => {
 //   let { name, email, password } = req.body;
@@ -60,6 +62,7 @@ const registerStudentController = async (req, res) => {
     bFormNumber,
     classEnrolled,
     section,
+    academicYear,
     studentPhone,
     studentPassword,
     parentName,
@@ -74,6 +77,7 @@ const registerStudentController = async (req, res) => {
     !bFormNumber ||
     !classEnrolled ||
     !section ||
+    !academicYear ||
     !studentPassword ||
     !parentName ||
     !parentCnic
@@ -175,6 +179,27 @@ const registerStudentController = async (req, res) => {
       parent = newParentProfile;
     }
 
+    let classSection = await classModel
+      .findOne({
+        className: classEnrolled,
+        section,
+        academicYear,
+      })
+      .session(session);
+
+    if (!classSection) {
+      [classSection] = await classModel.create(
+        [
+          {
+            className: classEnrolled,
+            section,
+            academicYear,
+          },
+        ],
+        { session },
+      );
+    }
+
     // GENERATING STUDENT SEQUENCE, ROLL NUMBER AND HASHING STUDENT PASSWORD
     const studentSequence = await getNextSequence("student", session);
     const studentID = generateID("student", studentSequence);
@@ -200,8 +225,7 @@ const registerStudentController = async (req, res) => {
           studentName,
           bFormNumber,
           studentID,
-          classEnrolled,
-          section,
+          classSection: classSection._id,
           studentPhone,
           parent: parent._id,
         },
@@ -215,16 +239,20 @@ const registerStudentController = async (req, res) => {
     // RETURNING 	SUCCESSFUL STUDENT REGISTRATION WITH STUDENT AND PARENT DETAILS
     return res.status(201).json({
       message: "Student registered successfully",
-      studentProfile: {
-        name: studentProfile.studentName,
-        studentID: studentProfile.studentID,
-        class: studentProfile.classEnrolled,
-        section: studentProfile.section,
-      },
-
-      parentProfile: {
-        name: parent.parentName,
-        ID: parent.parentID,
+      data: {
+        student: {
+          name: studentProfile.studentName,
+          studentID: studentProfile.studentID,
+        },
+        parent: {
+          name: parent.parentName,
+          parentID: parent.parentID,
+        },
+        class: {
+          className: classSection.className,
+          section: classSection.section,
+          academicYear: classSection.academicYear,
+        },
       },
     });
   } catch (error) {
@@ -265,6 +293,14 @@ const registerTeacherController = async (req, res) => {
     });
   }
 
+  if (!validateEmail(email)) {
+    return res.status(400).json({
+      message: "Invalid email",
+    });
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+
   let session;
   try {
     session = await mongoose.startSession();
@@ -274,7 +310,7 @@ const registerTeacherController = async (req, res) => {
 
     // CHECKING IF TEACHER ALREADY EXIST
     const teacherExist = await userModel
-      .findOne({ email: email })
+      .findOne({ email: normalizedEmail })
       .session(session);
     if (teacherExist) {
       await session.abortTransaction();
@@ -296,7 +332,7 @@ const registerTeacherController = async (req, res) => {
           loginID: teacherID,
           password: passwordHash,
           role: "teacher",
-          email,
+          email: normalizedEmail,
         },
       ],
       { session },
@@ -320,17 +356,18 @@ const registerTeacherController = async (req, res) => {
 
     // RETURNING RESPONSE AFTER SUCCESSFULL REGISTRATION
     return res.status(201).json({
-      message: "Teacher registered successfuly",
-      user: {
-        email: teacherUser.email,
-        role: teacherUser.role,
-        teacherID: teacherUser.loginID,
-        mustChangePassword: teacherUser.mustChangePassword,
-      },
-      teacher: {
-        name: teacherProfile.name,
-        subjects: teacherProfile.subjects,
-        userID: teacherProfile.user,
+      message: "Teacher registered successfully",
+      data: {
+        user: {
+          email: teacherUser.email,
+          role: teacherUser.role,
+          teacherID: teacherUser.loginID,
+          mustChangePassword: teacherUser.mustChangePassword,
+        },
+        teacher: {
+          name: teacherProfile.name,
+          subjects: teacherProfile.subjects,
+        },
       },
     });
   } catch (error) {
@@ -367,8 +404,19 @@ const loginFacultyController = async (req, res) => {
       });
     }
 
+    if (!validateEmail(email)) {
+      return res.status(400).json({
+        message: "Invalid email",
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
     // FINDING USER BASED ON EMAIL
-    const user = await userModel.findOne({ email });
+    const user = await userModel.findOne({
+      email: normalizedEmail,
+      role: { $in: ["teacher", "admin"] },
+    });
     if (!user) {
       return res.status(401).json({
         message: "Invalid credentials",
@@ -429,12 +477,15 @@ const loginFacultyController = async (req, res) => {
     // RETURNING SUCCESSFUL LOGIN WITH ACCESS TOKEN
     return res.status(200).json({
       message: "User logged in successfully",
-      user: {
-        user: user.name,
-        email: user.email,
-        role: user.role,
+      data: {
+        user: {
+          userID: user._id,
+          email: user.email,
+          role: user.role,
+          mustChangePassword: user.mustChangePassword,
+        },
+        accessToken,
       },
-      accessToken,
     });
   } catch (error) {
     console.log("Login error:", error.message);
@@ -461,7 +512,10 @@ const loginStudentOrParentController = async (req, res) => {
     }
 
     // FINDING USER BASED ON LOGIN ID
-    const user = await userModel.findOne({ loginID: ID });
+    const user = await userModel.findOne({
+      loginID: ID,
+      role: { $in: ["student", "parent"] },
+    });
     if (!user) {
       return res.status(400).json({
         message: "Invalid credentials",
@@ -522,10 +576,13 @@ const loginStudentOrParentController = async (req, res) => {
     // RETURNING SUCCESSFUL LOGIN WITH ACCESS TOKEN
     return res.status(200).json({
       message: "User logged in successfully",
-      user: {
-        role: user.role,
+      data: {
+        user: {
+          role: user.role,
+          mustChangePassword: user.mustChangePassword,
+        },
+        accessToken,
       },
-      accessToken,
     });
   } catch (error) {
     console.log("Login student parent controller error: ", error);
@@ -574,7 +631,6 @@ const logoutController = async (req, res) => {
     });
 
     return res.status(200).json({
-      success: true,
       message: "Logged out successfully",
     });
   } catch (error) {
@@ -613,7 +669,6 @@ const logoutAllController = async (req, res) => {
     });
 
     return res.status(200).json({
-      success: true,
       message: "Logged out from all devices successfully",
     });
   } catch (error) {
@@ -653,6 +708,7 @@ const refreshTokenController = async (req, res) => {
     const session = await sessionModel.findOne({
       _id: decoded.sessionID,
       userID: decoded.id,
+      revoked: false,
     });
     if (!session) {
       return res.status(401).json({
@@ -718,7 +774,9 @@ const refreshTokenController = async (req, res) => {
     // RETURNING NEW ACCESS TOKEN IN RESPONSE
     return res.status(200).json({
       message: "Access token refreshed successfully",
-      accessToken: newAccessToken,
+      data: {
+        accessToken: newAccessToken,
+      },
     });
   } catch (error) {
     console.log("Refresh error:", error.message);
@@ -753,31 +811,78 @@ const getMeController = async (req, res) => {
     // FETCHING PROFILE BASED ON USER ROLE
     if (user.role === "student") {
       profile = await studentModel.findOne({ user: user._id });
+
+      // RETURING STUDENT DETAILS
+      return res.status(200).json({
+        message: "User fetched successfully",
+        data: {
+          user: {
+            role: user.role,
+          },
+          profile: {
+            name: profile.studentName,
+            id: profile.studentID,
+            bFormNumber: profile.bFormNumber,
+          },
+        },
+      });
     } else if (user.role === "parent") {
       profile = await parentModel.findOne({ user: user._id });
+
+      // RETURING PARENT DETAILS
+      return res.status(200).json({
+        message: "User fetched successfully",
+        data: {
+          user: {
+            role: user.role,
+          },
+          profile: {
+            name: profile.parentName,
+            parentID: profile.parentID,
+            cnic: profile.parentCnic,
+          },
+        },
+      });
     } else if (user.role === "teacher") {
       profile = await teacherModel.findOne({ user: user._id });
+
+      // RETURING TEACHER DETAILS
+      return res.status(200).json({
+        message: "User fetched successfully",
+        data: {
+          user: {
+            role: user.role,
+            email: user.email,
+          },
+          profile: {
+            name: profile.name,
+            id: profile.teacherID,
+            subjects: profile.subjects,
+          },
+        },
+      });
     } else if (user.role === "admin") {
       profile = await adminModel.findOne({ user: user._id });
-    }
 
-    if (!profile) {
+      // RETURNING ADMIN DETAILS
+      return res.status(200).json({
+        message: "User fetched successfully",
+        data: {
+          user: {
+            role: user.role,
+          },
+          profile: {
+            name: profile.name,
+          },
+        },
+      });
+    } else if (!profile) {
+      // RETURNING IF NO USER FOUND
       return res.status(404).json({
         success: false,
         message: "User profile not found",
       });
     }
-
-    return res.status(200).json({
-      success: true,
-      message: "User fetched successfully",
-      user: {
-        id: user._id,
-        loginID: user.loginID,
-        role: user.role,
-        profile,
-      },
-    });
   } catch (error) {
     console.log("Get me controller Error:", error);
 
