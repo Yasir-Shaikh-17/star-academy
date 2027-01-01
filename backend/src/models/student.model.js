@@ -31,6 +31,12 @@ const studentSchema = new mongoose.Schema(
       required: true,
     },
 
+    isActive: {
+      type: Boolean,
+      default: true,
+      required: true,
+    },
+
     studentPhone: {
       type: String,
       required: false,
@@ -41,8 +47,6 @@ const studentSchema = new mongoose.Schema(
       ref: "parents",
       required: [true, "Parent is required"],
     },
-
-    
   },
   { timestamps: true },
 );

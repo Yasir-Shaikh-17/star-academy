@@ -25,6 +25,12 @@ const parentSchema = new mongoose.Schema(
       unique: true,
     },
 
+    isActive: {
+      type: Boolean,
+      default: true,
+      required: true,
+    },
+
     parentPhone: {
       type: String,
     },

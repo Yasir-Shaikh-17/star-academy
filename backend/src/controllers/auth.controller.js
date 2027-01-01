@@ -10,8 +10,6 @@ import mongoose from "mongoose";
 import generateID from "../utils/generateID.js";
 import getNextSequence from "../utils/getNextSequence.js";
 import teacherModel from "../models/teacher.model.js";
-import validateEmail from "../utils/validateEmail.js";
-import validatePakistaniId from "../utils/validatePakistaniID.js";
 import classModel from "../models/class.model.js";
 
 // const registerAdmin = async (req, res) => {
@@ -50,342 +48,7 @@ import classModel from "../models/class.model.js";
 
 // ============= REGISTERATION CONTROLLERS =================
 
-/**
- * @name registerStudentController
- * @access protected
- * @description Admin can register a student using student details
- */
-const registerStudentController = async (req, res) => {
-  // DESTRUCTURING
-  const {
-    studentName,
-    bFormNumber,
-    classEnrolled,
-    section,
-    academicYear,
-    studentPhone,
-    studentPassword,
-    parentName,
-    parentCnic,
-    parentPhone,
-    parentPassword,
-  } = req.body;
 
-  // RETURNING IF ESSENTIAL REQUIREMENTS ARE NOT FILLED
-  if (
-    !studentName ||
-    !bFormNumber ||
-    !classEnrolled ||
-    !section ||
-    !academicYear ||
-    !studentPassword ||
-    !parentName ||
-    !parentCnic
-  ) {
-    return res.status(400).json({
-      message: "Please fill all the required fields",
-    });
-  }
-
-  // VALIDATING B-FORM NUMBER
-  if (!validatePakistaniId(bFormNumber)) {
-    return res.status(400).json({
-      message: "Please provide a valid B-Form number",
-    });
-  }
-
-  // VALIDATING CNIC NUMBER
-  if (!validatePakistaniId(parentCnic)) {
-    return res.status(400).json({
-      message: "Please provide a valid CNIC number",
-    });
-  }
-
-  // STARTING A NEW SESSION
-  let session;
-
-  try {
-    session = await mongoose.startSession();
-
-    // STARTING TRANSACTION
-    session.startTransaction();
-
-    // CHECKING WHETHER STUDENT ALREADY EXISTS USING B-FORM NUMBER
-    const studentAlreadyExists = await studentModel
-      .findOne({ bFormNumber })
-      .session(session);
-
-    // RETURNING IF STUDENT ALREADY EXISTS
-    if (studentAlreadyExists) {
-      console.log("Student Already exists registerStudentController");
-      await session.abortTransaction();
-      return res.status(409).json({
-        message: "Student already exists",
-      });
-    }
-
-    // CHECKING IF PARENT ALREADY EXISTS
-    const existingParent = await parentModel
-      .findOne({ parentCnic })
-      .session(session);
-
-    let parent;
-    if (existingParent) {
-      // ASSIGNING EXISTING PARENT TO PARENT VARIABLE
-      parent = existingParent;
-    } else {
-      // IF PARENT DOES NOT EXIST
-
-      // CHECKING WHETHER PARENT PASSWORD IS PROVIDED
-      if (!parentPassword) {
-        await session.abortTransaction();
-        return res.status(400).json({
-          message: "Parent password is required",
-        });
-      }
-
-      // GENERATING PARENT SEQUENCE, PARENT ID AND HASHING PARENT PASSWORD
-      const parentSequence = await getNextSequence("parent", session);
-      const parentID = generateID("parent", parentSequence);
-      const parentPasswordHash = await bcryptjs.hash(parentPassword, 10);
-
-      // CREATING PARENT USER
-      const [parentUser] = await userModel.create(
-        [
-          {
-            loginID: parentID,
-            password: parentPasswordHash,
-            role: "parent",
-          },
-        ],
-        { session },
-      );
-
-      // CREATING NEW PARENT PROFILE
-      const [newParentProfile] = await parentModel.create(
-        [
-          {
-            user: parentUser._id,
-            parentName,
-            parentCnic,
-            parentID,
-            parentPhone,
-          },
-        ],
-        { session },
-      );
-
-      // ASSIGNING NEW PARENT PROFILE TO PARENT VARIABLE
-      parent = newParentProfile;
-    }
-
-    let classSection = await classModel
-      .findOne({
-        className: classEnrolled,
-        section,
-        academicYear,
-      })
-      .session(session);
-
-    if (!classSection) {
-      [classSection] = await classModel.create(
-        [
-          {
-            className: classEnrolled,
-            section,
-            academicYear,
-          },
-        ],
-        { session },
-      );
-    }
-
-    // GENERATING STUDENT SEQUENCE, ROLL NUMBER AND HASHING STUDENT PASSWORD
-    const studentSequence = await getNextSequence("student", session);
-    const studentID = generateID("student", studentSequence);
-    const studentPasswordHash = await bcryptjs.hash(studentPassword, 10);
-
-    // CREATING STUDENT USER
-    const [studentUser] = await userModel.create(
-      [
-        {
-          loginID: studentID,
-          password: studentPasswordHash,
-          role: "student",
-        },
-      ],
-      { session },
-    );
-
-    // CREATING STUDENT PROFILE
-    const [studentProfile] = await studentModel.create(
-      [
-        {
-          user: studentUser._id,
-          studentName,
-          bFormNumber,
-          studentID,
-          classSection: classSection._id,
-          studentPhone,
-          parent: parent._id,
-        },
-      ],
-      { session },
-    );
-
-    // COMMITTING SUCCESSFUL TRANSACTION
-    await session.commitTransaction();
-
-    // RETURNING 	SUCCESSFUL STUDENT REGISTRATION WITH STUDENT AND PARENT DETAILS
-    return res.status(201).json({
-      message: "Student registered successfully",
-      data: {
-        student: {
-          name: studentProfile.studentName,
-          studentID: studentProfile.studentID,
-        },
-        parent: {
-          name: parent.parentName,
-          parentID: parent.parentID,
-        },
-        class: {
-          className: classSection.className,
-          section: classSection.section,
-          academicYear: classSection.academicYear,
-        },
-      },
-    });
-  } catch (error) {
-    if (session?.inTransaction()) {
-      await session.abortTransaction();
-    }
-
-    console.log("Student registration failed", error);
-
-    return res.status(500).json({
-      message: "Student registration failed",
-    });
-  } finally {
-    // ENDING SESSION REGARDLESS OF TRANSACTION OUTCOME
-    if (session) {
-      await session.endSession();
-    }
-  }
-};
-
-/**
- * @name registerTeacherController
- * @access private
- * @description Admin Register a new teacher for academy
- */
-const registerTeacherController = async (req, res) => {
-  const { name, subjects, email, password } = req.body;
-
-  if (
-    !name ||
-    !Array.isArray(subjects) ||
-    subjects.length === 0 ||
-    !email ||
-    !password
-  ) {
-    return res.status(400).json({
-      message: "Name, Email, Subjects and Password are required",
-    });
-  }
-
-  if (!validateEmail(email)) {
-    return res.status(400).json({
-      message: "Invalid email",
-    });
-  }
-
-  const normalizedEmail = email.trim().toLowerCase();
-
-  let session;
-  try {
-    session = await mongoose.startSession();
-
-    // STARTING TRANSACTION
-    session.startTransaction();
-
-    // CHECKING IF TEACHER ALREADY EXIST
-    const teacherExist = await userModel
-      .findOne({ email: normalizedEmail })
-      .session(session);
-    if (teacherExist) {
-      await session.abortTransaction();
-
-      return res.status(400).json({
-        message: "Teacher already exists",
-      });
-    }
-
-    // GENERATING TEACHER SEQUENCE, TEACHER ID AND HASHING TEACHER PASSWORD
-    const teacherSequence = await getNextSequence("teacher", session);
-    const teacherID = generateID("teacher", teacherSequence);
-    const passwordHash = await bcryptjs.hash(password, 10);
-
-    // CREATING TEACHER USER
-    const [teacherUser] = await userModel.create(
-      [
-        {
-          loginID: teacherID,
-          password: passwordHash,
-          role: "teacher",
-          email: normalizedEmail,
-        },
-      ],
-      { session },
-    );
-
-    // CREATING TEACHER PROFILE
-    const [teacherProfile] = await teacherModel.create(
-      [
-        {
-          user: teacherUser._id,
-          name,
-          subjects,
-          teacherID,
-        },
-      ],
-      { session },
-    );
-
-    // COMITTING TRANSACTION AFTER SUCCESSFUL REGISTRATION
-    await session.commitTransaction();
-
-    // RETURNING RESPONSE AFTER SUCCESSFULL REGISTRATION
-    return res.status(201).json({
-      message: "Teacher registered successfully",
-      data: {
-        user: {
-          email: teacherUser.email,
-          role: teacherUser.role,
-          teacherID: teacherUser.loginID,
-          mustChangePassword: teacherUser.mustChangePassword,
-        },
-        teacher: {
-          name: teacherProfile.name,
-          subjects: teacherProfile.subjects,
-        },
-      },
-    });
-  } catch (error) {
-    console.log("Error Registering teacher: ", error);
-
-    if (session?.inTransaction()) {
-      await session.abortTransaction();
-    }
-
-    return res.status(400).json({
-      message: "Error registering teacher",
-    });
-  } finally {
-    if (session) {
-      await session.endSession();
-    }
-  }
-};
 
 // ============= LOGIN CONTROLLERS =================
 
@@ -517,7 +180,7 @@ const loginStudentOrParentController = async (req, res) => {
       role: { $in: ["student", "parent"] },
     });
     if (!user) {
-      return res.status(400).json({
+      return res.status(401).json({
         message: "Invalid credentials",
       });
     }
@@ -525,7 +188,7 @@ const loginStudentOrParentController = async (req, res) => {
     // VALIDATING PASSWORD
     const isPasswordValid = await bcryptjs.compare(password, user.password);
     if (!isPasswordValid) {
-      return res.status(400).json({
+      return res.status(401).json({
         message: "Invalid credentials",
       });
     }
@@ -586,7 +249,7 @@ const loginStudentOrParentController = async (req, res) => {
     });
   } catch (error) {
     console.log("Login student parent controller error: ", error);
-    return res.status(400).json({
+    return res.status(500).json({
       message: "Error logging in",
     });
   }
@@ -617,7 +280,7 @@ const logoutController = async (req, res) => {
     );
 
     if (!session) {
-      return res.status(401).json({
+      return res.status(404).json({
         success: false,
         message: "Session not found or already revoked",
       });
@@ -711,7 +374,7 @@ const refreshTokenController = async (req, res) => {
       revoked: false,
     });
     if (!session) {
-      return res.status(401).json({
+      return res.status(404).json({
         message: "Session not found",
       });
     }
@@ -730,7 +393,7 @@ const refreshTokenController = async (req, res) => {
     // FINDING USER BASED DECODED ID
     const user = await userModel.findById(decoded.id);
     if (!user) {
-      return res.status(401).json({
+      return res.status(404).json({
         message: "User not found",
       });
     }
@@ -781,7 +444,7 @@ const refreshTokenController = async (req, res) => {
   } catch (error) {
     console.log("Refresh error:", error.message);
 
-    return res.status(401).json({
+    return res.status(500).json({
       message: "Invalid or expired refresh token",
     });
   }
@@ -894,13 +557,11 @@ const getMeController = async (req, res) => {
 };
 
 export {
-  registerStudentController,
   loginFacultyController,
   refreshTokenController,
   getMeController,
   loginStudentOrParentController,
   logoutController,
   logoutAllController,
-  registerTeacherController,
   // registerAdmin,
 };
