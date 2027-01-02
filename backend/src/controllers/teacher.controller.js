@@ -120,4 +120,155 @@ const registerTeacherController = async (req, res) => {
   }
 };
 
-export { registerTeacherController };
+/**
+ * @name getAllTeachersController
+ * @access private
+ * @description Get all teachers
+ */
+const getAllTeachersController = async (req, res) => {
+  try {
+    // GETTING ALL TEACHERS
+    const allTeachers = await teacherModel.find({});
+
+    // RETURNING IF NO TEACHER FOUND
+    if (allTeachers.length === 0) {
+      return res.status(404).json({
+        message: "No teacher present ",
+      });
+    }
+
+    // RETURNING WHEN TEACHERS ARE FOUND SUCCESSFULY
+    return res.status(200).json({
+      message: "All teachers fetched successfully",
+      data: {
+        allTeachers,
+      },
+    });
+  } catch (error) {
+    console.log(error);
+
+    // RETURNING IF ERROR OCCUR GETTING TEACHERS
+    return res.status(500).json({
+      message: "Error fetching all teachers",
+    });
+  }
+};
+
+/**
+ * @name getTeacherByIdController
+ * @access private
+ * @description Get the teacher by ID
+ */
+const getTeacherByIdController = async (req, res) => {
+  try {
+    // GETTING TEACHER ID FROM PARAM
+    const { teacherId } = req.params;
+    if (!teacherId) {
+      return res.status(400).json({
+        message: "Teacher id not provided",
+      });
+    }
+
+    //GETTING TEACHER WITH ID
+    const reqTeacher = await teacherModel.findOne({
+      teacherID: teacherId,
+    });
+    if (!reqTeacher) {
+      return res.status(404).json({
+        message: "No teacher found with this id`",
+      });
+    }
+
+    // RETURNING WHEN TEACHER FOUND SUCCESSFULLY
+    return res.status(200).json({
+      message: "Teacher found successfully",
+      data: {
+        reqTeacher,
+      },
+    });
+  } catch (error) {
+    console.log(error);
+
+    // RETURN WHEN ERROR OCCUR WHILE GETTING TEACHER WITH ID
+    return res.status(500).json({
+      message: "Error finding teacher",
+    });
+  }
+};
+
+/**
+ * @name updateTeacherController
+ * @access private
+ * @description Admin update teacher's details
+ */
+const updateTeacherController = async (req, res) => {
+  try {
+    // GETTING TEACHER ID FRO PARAMS
+    const { teacherId } = req.params;
+    if (!teacherId) {
+      return res.status(400).json({
+        message: "Teacher id not found",
+      });
+    }
+
+    // DESTRUCTRING
+    const { newName, newSubjects } = req.body;
+    if (!newName || !newSubjects) {
+      return res.status(400).json({
+        message: "name and subjects are required to update teacher details",
+      });
+    }
+
+    // FINDING AND UPDATING TEACHER BASED ON ID
+    const updatedTeacher = await teacherModel.findOneAndUpdate(
+      { teacherID: teacherId },
+      { name: newName, subjects: newSubjects },
+      { returnDocument: "after", runValidators: true },
+    );
+
+    if (!updatedTeacher) {
+      return res.status(404).json({
+        message: "Teacher not found with this ID",
+      });
+    }
+
+    // RETURNING AFTER SUCCESSFULL UPDATE
+    return res.status(200).json({
+      message: "Teacher updated successfully",
+      data: {
+        updatedTeacher,
+      },
+    });
+  } catch (error) {
+    console.log(error);
+
+    // RETURNING IF ANY ERROR OCCUR WHILE UPDATING TEACHER
+    return res.status(500).json({
+      message: "Error updating teacher",
+    });
+  }
+};
+
+/**
+ * @name deleteTeacherController
+ * @access private
+ * @description Admin deletes a teacher
+ */
+const deleteTeacherController = async (req, res) => {
+  try {
+  } catch (error) {
+    console.log(error);
+
+    // RETURNING IF ERROR OCCUR WHILE DELETING TEACHER
+    return res.status(500).json({
+      message: "Error deleting teacher",
+    });
+  }
+};
+
+export {
+  registerTeacherController,
+  getAllTeachersController,
+  getTeacherByIdController,
+  updateTeacherController,
+};

@@ -22,6 +22,11 @@ const classSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
+classSchema.index(
+  { className: 1, section: 1, academicYear: 1 },
+  { unique: true },
+);
+
 const classModel = mongoose.model("class", classSchema);
 
 export default classModel;

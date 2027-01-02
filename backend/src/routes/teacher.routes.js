@@ -12,4 +12,25 @@ teacherRouter.post(
   teacherController.registerTeacherController,
 );
 
+teacherRouter.get(
+  "/",
+  authUser,
+  authAdmin,
+  teacherController.getAllTeachersController,
+);
+
+teacherRouter.get(
+  "/:teacherId",
+  authUser,
+  authAdmin,
+  teacherController.getTeacherByIdController,
+);
+
+teacherRouter.patch(
+  "/:teacherId",
+  authUser,
+  authAdmin,
+  teacherController.updateTeacherController,
+);
+
 export default teacherRouter;

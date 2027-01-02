@@ -9,7 +9,35 @@ classRouter.post(
   "/create",
   authUser,
   authAdmin,
-  classController.createClass,
+  classController.createClassController,
+);
+
+classRouter.get(
+  "/classes",
+  authUser,
+  authAdmin,
+  classController.getAllClassesController,
+);
+
+classRouter.get(
+  "/:classSectionId",
+  authUser,
+  authAdmin,
+  classController.getClassByIdController,
+);
+
+classRouter.patch(
+  "/:classSectionId",
+  authUser,
+  authAdmin,
+  classController.updateClassController,
+);
+
+classRouter.delete(
+  "/:classSectionId",
+  authUser,
+  authAdmin,
+  classController.deleteClassController,
 );
 
 export default classRouter;
